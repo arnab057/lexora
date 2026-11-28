@@ -1,53 +1,169 @@
-# Lexora — local-first legal consultation workspace
+# Lexora — Local-First Multilingual Legal Consultation Workspace
 
-Lexora is a local-first prototype for capturing consultation audio, transcribing it on-device, extracting structured case information with a local language model, and letting a lawyer review and edit every result.
+Lexora is a **local-first legal intake and consultation workspace** designed to record or upload client consultations in **Indian regional languages**, transcribe and translate them on-device, extract structured case information with a local language model, and let an advocate review, edit, and approve every detail.
 
-## Privacy architecture
+> **Core USP:** Built for India's linguistic diversity—enabling lawyers and clients to work in local regional languages without sending sensitive client audio or case facts to cloud APIs.
 
-- React/Vite and FastAPI bind to `127.0.0.1` (this computer), not the LAN.
-- Audio, transcripts, consultation records, and model caches are stored under `backend/data/` by default.
-- Speech recognition uses `faster-whisper` on CPU.
-- Structured extraction uses Ollama's local HTTP API and a local Qwen model. The backend rejects non-local Ollama endpoints.
-- No OpenAI SDK, API key, cloud transcription endpoint, or cloud LLM endpoint is used. The UI uses system font fallbacks and does not fetch Google Fonts.
-- The first setup downloads Ollama's model. The first transcription downloads Whisper model weights into the local cache. These are software/model downloads only; consultation content is not sent to the model publisher.
+---
 
-**Important:** Local-only does not automatically mean secure against someone with access to the computer. This prototype does not yet provide login, per-user permissions, encrypted-at-rest storage, secure backups, audit logs, or managed retention. Use synthetic/test recordings until those controls and your firm's compliance requirements are reviewed. Protect the Windows account and device, enable full-disk encryption (such as BitLocker where available), and keep backups encrypted.
+## Table of Contents
 
-## Recommended configuration for 16 GB RAM + Intel integrated graphics
+- [Core USP: Indian Local Language Architecture (AI4Bharat)](#core-usp-indian-local-language-architecture-ai4bharat)
+- [Privacy & Local-Only Design](#privacy--local-only-design)
+- [Project File Structure](#project-file-structure)
+- [End-to-End Processing Flow](#end-to-end-processing-flow)
+- [Setup & Running Locally](#setup--running-locally)
+- [Configuration & Hardware Tuning](#configuration--hardware-tuning)
+- [Data Storage & Deletion](#data-storage--deletion)
+- [Legal & Security Boundaries](#legal--security-boundaries)
+- [Troubleshooting](#troubleshooting)
 
-- Local language model: `qwen2.5:3b` via Ollama.
-- Speech model: multilingual Whisper `small`, CPU, `int8`.
-- GPU acceleration is not required. Transcription and analysis will be slower than a modern dedicated GPU but should fit this machine's memory more comfortably than larger models.
-- If performance is too slow, change `WHISPER_MODEL=base` in `backend/.env`. If the language model feels slow, try `qwen2.5:1.5b` with `OLLAMA_MODEL=qwen2.5:1.5b` and pull that model with Ollama.
+---
 
-## Windows setup
+## Core USP: Indian Local Language Architecture (AI4Bharat)
 
-Requirements: Windows 10/11, Python 3.12, Node.js 20+, and Ollama for Windows.
+To support **all 22 constitutionally scheduled Indian languages** (plus Indian accents and code-switching such as Hinglish, Tanglish, and Benglish) completely offline, Lexora's architecture pairs **AI4Bharat** open-source Indic models with a local **Ollama** LLM:
 
-1. Install Ollama from [ollama.com/download/windows](https://ollama.com/download/windows).
-2. Open PowerShell in the extracted `lexora-mvp` folder and run:
+```text
+Client Audio (any Indian regional language)
+   │
+   ▼  1. Speech-to-Text (ASR) — AI4Bharat IndicConformer / IndicWhisper (local)
+Original Regional-Language Transcript  ──► Saved & editable in the Transcript tab
+   │
+   ▼  2. Neural Translation — AI4Bharat IndicTrans2 (local, 22 Indian languages ↔ English)
+English Working Translation
+   │
+   ▼  3. Structured Extraction — Local Ollama LLM (e.g., qwen2.5:3b / gemma3)
+Structured Case Draft (Summary, Key Facts, People, Timeline, Follow-ups, Documents)
+   │
+   ▼  4. Lawyer Review & Approval (React Workspace)
+Verified Case Record (saved locally in backend/data/lexora.json)
+```
+
+### Why AI4Bharat + Local LLM?
+- **AI4Bharat `IndicConformer` / `IndicWhisper`:** Purpose-built on Indian speech corpora (Kathbath, Shrutilipi, IndicVoices) to handle regional dialects and accents across all 22 scheduled languages—covering languages that standard Whisper misses (such as Odia, Maithili, Konkani, Kashmiri, Manipuri, Dogri, Bodo, and Santali).
+- **AI4Bharat `IndicTrans2`:** Translates all 22 scheduled Indian languages ↔ English locally on-device, preserving the original regional transcript while giving the extraction LLM clean English input so even lightweight 3B–4B local models produce reliable JSON.
+- **Current MVP Status:** The current runnable code in `backend/app/main.py` uses `faster-whisper` (`small`, CPU `int8`) + `Ollama` (`qwen2.5:3b`) as the baseline local pipeline, with AI4Bharat (`IndicConformer` / `IndicWhisper` + `IndicTrans2`) serving as the target Indian-language engine upgrade.
+
+---
+
+## Privacy & Local-Only Design
+
+- **Localhost binding only:** Both Vite (`127.0.0.1:5173`) and FastAPI (`127.0.0.1:8000`) bind to loopback (`127.0.0.1`), not the LAN.
+- **Remote LLM endpoints blocked:** `backend/app/main.py` validates `OLLAMA_BASE_URL` at startup and refuses non-local hosts (`localhost`, `127.0.0.1`, `::1`).
+- **No cloud AI or external font requests:** No OpenAI SDK, cloud STT, or remote LLM API keys are used. Hugging Face telemetry (`HF_HUB_DISABLE_TELEMETRY=1`, `DO_NOT_TRACK=1`) is disabled, and model caches stay inside `backend/data/models/`.
+- **Offline inference:** Model weights are downloaded once during setup/first use; all consultation transcription, translation, and extraction run locally afterward.
+
+---
+
+## Project File Structure
+
+```text
+lexora/
+├── README.md                  # Project documentation & setup guide
+├── .gitignore                 # Ignores .env, .venv, node_modules, local DB/audio files
+├── install-local-ai.ps1       # Windows setup: pulls Ollama model, creates .venv, installs deps
+├── start-lexora.ps1           # Windows launcher: starts Ollama, FastAPI backend, Vite frontend
+│
+├── backend/
+│   ├── .env.example           # Default local-only AI & storage environment variables
+│   ├── requirements.txt       # Python dependencies (FastAPI, Uvicorn, faster-whisper, etc.)
+│   ├── run.bat                # Windows script to activate .venv and start Uvicorn on :8000
+│   ├── app/
+│   │   ├── __init__.py
+│   │   └── main.py            # FastAPI server, Whisper transcription, Ollama JSON extraction, JSON DB
+│   └── data/                  # (Created at runtime) Local storage — never commit to git
+│       ├── lexora.json        # Local JSON database of consultation records
+│       ├── audio/             # Uploaded consultation audio files (<uuid>.<ext>)
+│       └── models/            # Local cache for faster-whisper / Hugging Face weights
+│
+└── frontend/
+    ├── index.html             # HTML entry point
+    ├── package.json           # React 18, Vite 6, lucide-react dependencies & scripts
+    ├── package-lock.json
+    ├── vite.config.js         # Vite dev server bound to 127.0.0.1:5173
+    └── src/
+        ├── main.jsx           # Complete React UI (Overview, Consultations, 6-tab Review Workspace)
+        └── style.css          # Application styling & responsive layout
+```
+
+---
+
+## End-to-End Processing Flow
+
+1. **Upload Audio (`POST /api/consultations/upload`):** Accepts `.mp3`, `.wav`, `.m4a`, `.mp4`, `.webm`, `.mpeg`, `.mpga`, `.ogg`, or `.flac`, saves the file under `backend/data/audio/`, and creates a consultation entry (`status: "Uploaded"`).
+2. **Local AI Processing (`POST /api/consultations/{id}/process`):**
+   - Runs speech-to-text locally on CPU (baseline: `faster-whisper`; target: AI4Bharat `IndicConformer` / `IndicWhisper`).
+   - Sends the transcript (or `IndicTrans2` English translation) to local Ollama (`/api/chat` in JSON mode, `temperature: 0.1`, `num_ctx: 8192`) to organize:
+     - `summary`, `facts`, `people`, `timeline`, `missing_information`, `follow_up_tasks`, `document_checklist`.
+   - Saves the draft with `status: "Ready for review"` and `reviewed: false`.
+3. **Lawyer Review (`PATCH /api/consultations/{id}`):** The advocate edits any field across the 6 workspace tabs (*Summary*, *Key facts*, *Timeline*, *Follow-ups*, *Documents*, *Transcript*), adds private `lawyer_notes`, and clicks **Save changes** or **Approve review** (`reviewed: true`).
+
+---
+
+## Setup & Running Locally
+
+### Prerequisites
+
+- **Python 3.12** (recommended via standard Python or **Conda** `python=3.12` for ML wheel compatibility)
+- **Node.js 20+** and `npm`
+- **Ollama** installed locally ([ollama.com](https://ollama.com))
+
+### Option 1: Windows (Automated Scripts)
+
+1. Install Ollama for Windows from [ollama.com/download/windows](https://ollama.com/download/windows).
+2. Open PowerShell in the project root and run:
 
    ```powershell
    Set-ExecutionPolicy -Scope Process Bypass
    .\install-local-ai.ps1
    ```
 
-   This pulls `qwen2.5:3b`, creates the backend virtual environment, and installs FastAPI + faster-whisper. Whisper's model weights download the first time you process audio.
-3. Start the backend by double-clicking `backend\run.bat`.
-4. In a second PowerShell window:
+   This pulls `qwen2.5:3b`, creates `backend\.venv`, installs Python dependencies, and creates `backend\.env`.
+3. Start everything with `.\start-lexora.ps1`, or run manually:
+   - Backend: double-click `backend\run.bat` (runs on `http://127.0.0.1:8000`)
+   - Frontend:
+     ```powershell
+     cd frontend
+     npm install
+     npm run dev
+     ```
+4. Open `http://127.0.0.1:5173`. The topbar badge will show **Local AI ready** once `/api/health` detects both Ollama and speech dependencies.
 
-   ```powershell
+### Option 2: macOS / Linux (Conda or `venv`)
+
+1. Install and start Ollama, then pull the configured model:
+
+   ```bash
+   ollama pull qwen2.5:3b
+   ```
+
+2. Set up the backend using **Conda** (recommended if your system Python is newer than 3.12, e.g., 3.15):
+
+   ```bash
+   cd backend
+   conda create -n lexora python=3.12 -y
+   conda activate lexora
+   pip install -r requirements.txt
+   cp .env.example .env
+   python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+   ```
+
+3. In a second terminal, start the frontend:
+
+   ```bash
    cd frontend
    npm install
    npm run dev
    ```
-5. Open `http://127.0.0.1:5173`. The status should show **Local AI ready** once Ollama and backend dependencies are available.
 
-You can also run `start-lexora.ps1` after setup to start the local services and open the dashboard. If Ollama Desktop is already running, leave it running; the script attempts to start its local service and may simply reuse the existing one.
+4. Open `http://127.0.0.1:5173` (verify backend health at `http://127.0.0.1:8000/api/health`).
 
-## Local configuration
+---
 
-Copy `backend/.env.example` to `backend/.env` (the setup script does this) and adjust:
+## Configuration & Hardware Tuning
+
+Copy `backend/.env.example` to `backend/.env` and customize as needed:
 
 ```dotenv
 OLLAMA_BASE_URL=http://127.0.0.1:11434
@@ -57,32 +173,31 @@ WHISPER_COMPUTE_TYPE=int8
 LEXORA_DATA_DIR=./data
 ```
 
-`OLLAMA_BASE_URL` must remain localhost. The backend refuses a remote host to reduce accidental disclosure. To confirm setup, open `http://127.0.0.1:8000/api/health`.
+- **16 GB RAM + Integrated Graphics (CPU-only):** Keep `WHISPER_MODEL=small` (or `base` if slow) and `OLLAMA_MODEL=qwen2.5:3b` (or `qwen2.5:1.5b` for faster responses).
+- **Stronger Indian-language accuracy (16 GB+ Apple Silicon / GPU):** Try `WHISPER_MODEL=large-v3-turbo` with `OLLAMA_MODEL=gemma3:4b` or `qwen2.5:7b` (and integrate AI4Bharat `IndicConformer` + `IndicTrans2` for full 22-language support).
+- `OLLAMA_BASE_URL` must stay on localhost (`127.0.0.1` / `localhost` / `::1`).
 
-## What happens when audio is processed
+---
 
-1. Audio is saved to `backend/data/audio/`.
-2. faster-whisper transcribes it locally on CPU. The multilingual `small` model supports multiple languages; quality varies with language, accent, recording quality, and code-switching.
-3. The transcript is sent only to the local Ollama service at `127.0.0.1:11434` for structured extraction.
-4. The result is saved to the local JSON database and shown as a draft for lawyer review.
+## Data Storage & Deletion
 
-The first Whisper model download requires internet access. After the model is cached, transcription can run offline. Ollama model downloads also require internet once; local inference does not.
+- All runtime data is saved under `backend/data/` (`lexora.json`, `audio/`, and `models/`).
+- Deleting a consultation via `DELETE /api/consultations/{id}` removes its JSON record and corresponding audio file (cached model weights remain).
+- Back up `backend/data/` only to an encrypted, access-controlled location, and never delete it while the backend is running.
 
-## Data location and deletion
+---
 
-Default data folder: `backend/data/` (audio, `lexora.json`, and local model cache). Back up this folder only to an encrypted, access-controlled destination. Deleting a consultation in the UI removes its JSON record and corresponding audio file; model caches remain. Do not delete the data folder while Lexora is running.
+## Legal & Security Boundaries
 
-## Legal and security boundaries
+- **Drafting assistant only:** AI output is an unverified administrative draft, **not** legal advice, strategy, or a merits/liability decision.
+- **Human verification required:** Speech recognition and local LLMs may hallucinate, omit details, misattribute speakers, or misread dates—always verify against the original audio and source documents.
+- **Prototype security notice:** Local-only execution does not protect against someone with direct access to the machine. Authentication, per-user permissions, encryption-at-rest, audit logging, and retention policies are not yet implemented in this MVP. Use synthetic/test recordings and enable OS full-disk encryption (BitLocker / FileVault).
 
-- AI output is an unverified administrative draft, not legal advice or a legal decision.
-- The model may hallucinate, omit facts, misattribute speakers, or misread dates. Check every item against the recording and source documents.
-- No legal strategy, liability, merits, or outcome determination is automated.
-- This is an MVP, not a production-ready legal practice system. Authentication, encryption-at-rest, access controls, audit logging, retention policies, encrypted backup/restore, and security testing are future work.
+---
 
 ## Troubleshooting
 
-- **Local AI setup:** ensure Ollama is running and run `ollama pull qwen2.5:3b`.
-- **Cannot reach API:** start `backend\run.bat` and check `http://127.0.0.1:8000/api/health`.
-- **Whisper download is slow:** the first download can take several minutes. Keep the backend terminal open. Later runs use the local cache.
-- **Not enough memory / slow processing:** use `WHISPER_MODEL=base`; close memory-heavy applications. For Ollama, try `qwen2.5:1.5b`.
-- **Python install errors:** use Python 3.12 and `python -m pip`, not a bare `pip` command.
+- **API offline in UI:** Confirm the backend is running and `http://127.0.0.1:8000/api/health` returns `"status": "ok"`.
+- **Local AI setup warning:** Ensure Ollama is running (`ollama serve`) and the model in `OLLAMA_MODEL` is pulled (`ollama pull qwen2.5:3b`).
+- **Slow first transcription:** The first run downloads speech model weights into `backend/data/models/`. Subsequent runs use the local cache offline.
+- **Python dependency build errors (especially on Python 3.13+ / 3.15):** Use **Python 3.12** (via Conda or `py -3.12`) and run `python -m pip install -r requirements.txt`.
