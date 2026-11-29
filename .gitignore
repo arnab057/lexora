@@ -19,3 +19,4 @@ dist/
 *.sqlite3
 uploads/
 recordings/
+backend/data/
