@@ -65,6 +65,8 @@ lexora/
 ├── .gitignore                 # Ignores .env, .venv, node_modules, local DB/audio files
 ├── install-local-ai.ps1       # Windows setup: pulls Ollama model, creates .venv, installs deps
 ├── start-lexora.ps1           # Windows launcher: starts Ollama, FastAPI backend, Vite frontend
+├── sample-audio/
+│   └── commercial_lease_sample.wav  # Ready-to-upload sample consultation for quick testing
 │
 ├── backend/
 │   ├── .env.example           # Default local-only AI & storage environment variables
@@ -72,8 +74,11 @@ lexora/
 │   ├── run.bat                # Windows script to activate .venv and start Uvicorn on :8000
 │   ├── app/
 │   │   ├── __init__.py
+│   │   ├── bare_acts.py       # Local Indian Bare-Act RAG index for grounded legal_clues
 │   │   ├── clients.py         # Client & matter registry endpoints (/api/clients, /api/matters)
 │   │   └── main.py            # FastAPI server, Whisper transcription/dictation, Ollama extraction, JSON DB
+│   ├── tests/
+│   │   └── test_api.py        # Backend unit/API tests (run via python -m unittest discover -s tests -v)
 │   └── data/                  # (Created at runtime) Local storage — never commit to git
 │       ├── lexora.json        # Local JSON database of consultation records
 │       ├── clients.json       # Local client directory
@@ -99,7 +104,7 @@ lexora/
 2. **Upload or Record Audio (`POST /api/consultations/upload`):** Accepts `.mp3`, `.wav`, `.m4a`, `.mp4`, `.webm`, `.mpeg`, `.mpga`, `.ogg`, or `.flac`, saves the file under `backend/data/audio/`, and creates a consultation entry (`status: "Uploaded"`).
 3. **Local AI Processing (`POST /api/consultations/{id}/process`):**
    - Runs speech-to-text locally on CPU (baseline: `faster-whisper`; target: AI4Bharat `IndicConformer` / `IndicWhisper`).
-   - Sends the transcript (or `IndicTrans2` English translation) to local Ollama (`/api/chat` in JSON mode, `temperature: 0.1`, `num_ctx: 8192`) to organize:
+   - Sends the transcript (or `IndicTrans2` English translation) to local Ollama (`/api/chat` in JSON mode, `temperature: 0.1`, `num_ctx: 4096`) grounded with `backend/app/bare_acts.py` to organize:
      - `summary`, `facts`, `people`, `timeline`, `missing_information`, `follow_up_tasks`, `document_checklist`, and `legal_clues` (preliminary Indian statutory/procedural pointers for advocate verification).
    - Saves the draft with `status: "Ready for review"` and `reviewed: false`.
 4. **Local Voice Dictation (`POST /api/transcribe`):** Every text input and textarea in the UI includes a microphone button for offline voice dictation powered by local `faster-whisper`.
