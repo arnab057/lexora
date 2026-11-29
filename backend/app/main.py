@@ -10,8 +10,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from app.clients import router as clients_router
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
@@ -42,6 +43,7 @@ if _ollama_url.hostname not in {"localhost", "127.0.0.1", "::1"}:
     raise RuntimeError("Lexora local-only mode requires OLLAMA_BASE_URL to use localhost/127.0.0.1.")
 
 app = FastAPI(title="Lexora Local API", version="0.2.0", description="Local-only, lawyer-reviewed consultation workspace")
+app.include_router(clients_router, prefix="/api")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
@@ -132,31 +134,65 @@ def get_consultation(consultation_id: str):
     return item
 
 
+
 @app.post("/api/consultations/upload")
-async def upload_audio(file: UploadFile = File(...), client_name: str = "New client", matter: str = "General consultation"):
-    allowed = {".mp3", ".wav", ".m4a", ".mp4", ".webm", ".mpeg", ".mpga", ".ogg", ".flac"}
+async def upload_audio(
+    file: UploadFile = File(...),
+    client_name: str = Form(default="New client"),
+    matter: str = Form(default="General consultation"),
+    client_id: str = Form(default=""),
+    matter_id: str = Form(default=""),
+):
+    allowed = {
+        ".mp3", ".wav", ".m4a", ".mp4", ".webm",
+        ".mpeg", ".mpga", ".ogg", ".flac"
+    }
+
     suffix = Path(file.filename or "recording.webm").suffix.lower() or ".webm"
+
     if suffix not in allowed:
-        raise HTTPException(400, "Unsupported audio format. Upload MP3, WAV, M4A, MP4, WEBM, OGG or FLAC.")
+        raise HTTPException(
+            400,
+            "Unsupported audio format. Upload MP3, WAV, M4A, MP4, WEBM, OGG or FLAC."
+        )
+
     consultation_id = str(uuid.uuid4())
     safe_name = f"{consultation_id}{suffix}"
     target = AUDIO_DIR / safe_name
+
     try:
         with target.open("wb") as out:
             shutil.copyfileobj(file.file, out)
     finally:
         await file.close()
+
     item = {
-        "id": consultation_id, "client_name": client_name, "matter": matter,
-        "created_at": now_iso(), "status": "Uploaded", "audio_filename": safe_name,
-        "transcript": "", "summary": "", "facts": [], "people": [], "timeline": [],
-        "missing_information": [], "follow_up_tasks": [], "document_checklist": [],
-        "lawyer_notes": "", "reviewed": False,
+        "id": consultation_id,
+        "client_id": client_id or None,
+        "matter_id": matter_id or None,
+        "client_name": client_name,
+        "matter": matter,
+        "created_at": now_iso(),
+        "status": "Uploaded",
+        "audio_filename": safe_name,
+        "transcript": "",
+        "summary": "",
+        "facts": [],
+        "people": [],
+        "timeline": [],
+        "missing_information": [],
+        "follow_up_tasks": [],
+        "document_checklist": [],
+        "lawyer_notes": "",
+        "reviewed": False,
     }
+
     db = load_db()
     db["consultations"].append(item)
     save_db(db)
+
     return item
+
 
 
 def get_whisper_model():
