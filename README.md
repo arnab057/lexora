@@ -4,6 +4,8 @@ Lexora is a **local-first legal intake and consultation workspace** designed to 
 
 > **Core USP:** Built for India's linguistic diversity—enabling lawyers and clients to work in local regional languages without sending sensitive client audio or case facts to cloud APIs.
 
+**Demo Video:** [Watch the Lexora Walkthrough on YouTube](https://youtu.be/Gsen_d9BrHE)
+
 ---
 
 ## Table of Contents
@@ -182,6 +184,8 @@ python -m unittest discover -s tests -v
 ---
 
 ## Judge & Evaluator Quick Walkthrough
+
+> **Demo Video:** [Watch the full walkthrough on YouTube](https://youtu.be/Gsen_d9BrHE)
 
 Once both servers are running (`127.0.0.1:8000` and `127.0.0.1:5173`):
 
