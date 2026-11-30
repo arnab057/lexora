@@ -34,8 +34,8 @@ Original Regional-Language Transcript  ──► Saved & editable in the Transcr
    ▼  2. Neural Translation — AI4Bharat IndicTrans2 (local, 22 Indian languages ↔ English)
 English Working Translation
    │
-   ▼  3. Structured Extraction — Local Ollama LLM (e.g., qwen2.5:3b / gemma3)
-Structured Case Draft (Summary, Key Facts, People, Timeline, Follow-ups, Documents)
+   ▼  3. Structured Extraction — Local Ollama LLM (e.g., qwen2.5:3b / gemma3) + Bare-Act RAG
+Structured Case Draft (Summary, Key Facts, People, Timeline, Follow-ups, Documents, Legal Clues)
    │
    ▼  4. Lawyer Review & Approval (React Workspace)
 Verified Case Record (saved locally in backend/data/lexora.json)
@@ -78,7 +78,7 @@ lexora/
 │   │   ├── clients.py         # Client & matter registry endpoints (/api/clients, /api/matters)
 │   │   └── main.py            # FastAPI server, Whisper transcription/dictation, Ollama extraction, JSON DB
 │   ├── tests/
-│   │   └── test_api.py        # Backend unit/API tests (run via python -m unittest discover -s tests -v)
+│   │   └── test_api.py        # Backend unit/API tests (cd backend && python -m unittest discover -s tests -v)
 │   └── data/                  # (Created at runtime) Local storage — never commit to git
 │       ├── lexora.json        # Local JSON database of consultation records
 │       ├── clients.json       # Local client directory
@@ -93,7 +93,7 @@ lexora/
     ├── vite.config.js         # Vite dev server bound to 127.0.0.1:5173
     └── src/
         ├── main.jsx           # React UI (Overview, Clients, Consultations, 7-tab Workspace, Document library, Settings)
-        └── style.css          # Chambers & Brass application styling & responsive layout
+        └── style.css          # Civic Ivory & Terracotta application styling & responsive layout
 ```
 
 ---
@@ -107,8 +107,9 @@ lexora/
    - Sends the transcript (or `IndicTrans2` English translation) to local Ollama (`/api/chat` in JSON mode, `temperature: 0.1`, `num_ctx: 4096`) grounded with `backend/app/bare_acts.py` to organize:
      - `summary`, `facts`, `people`, `timeline`, `missing_information`, `follow_up_tasks`, `document_checklist`, and `legal_clues` (preliminary Indian statutory/procedural pointers for advocate verification).
    - Saves the draft with `status: "Ready for review"` and `reviewed: false`.
+   - Legal clues can also be regenerated on demand via `POST /api/consultations/{id}/legal-clues`.
 4. **Local Voice Dictation (`POST /api/transcribe`):** Every text input and textarea in the UI includes a microphone button for offline voice dictation powered by local `faster-whisper`.
-5. **Lawyer Review (`PATCH /api/consultations/{id}`):** The advocate edits any field across the 7 workspace tabs (*Summary*, *Key facts*, *Timeline*, *Follow-ups*, *Documents*, *Legal clues*, *Transcript*), adds private `lawyer_notes`, and clicks **Save changes** or **Approve review** (`reviewed: true`).
+5. **Lawyer Review (`GET /api/consultations/{id}/audio`, `PATCH /api/consultations/{id}`):** The advocate replays the stored consultation audio in the *Transcript* tab, edits any field across the 7 workspace tabs (*Summary*, *Key facts*, *Timeline*, *Follow-ups*, *Documents*, *Legal clues*, *Transcript*), adds private `lawyer_notes`, and clicks **Save changes** or **Approve review** (`reviewed: true`).
 6. **Tools (`Document library` & `Settings`):** Search documents across all matters, copy/download standard Indian legal intake checklists, and configure local Ollama/Whisper models (`GET/PATCH /api/settings`).
 
 ---
@@ -171,6 +172,13 @@ lexora/
 
 4. Open `http://127.0.0.1:5173` (verify backend health at `http://127.0.0.1:8000/api/health`).
 
+### Running Backend Tests
+
+```bash
+cd backend
+python -m unittest discover -s tests -v
+```
+
 ---
 
 ## Judge & Evaluator Quick Walkthrough
@@ -187,7 +195,7 @@ Once both servers are running (`127.0.0.1:8000` and `127.0.0.1:5173`):
 
 ## Configuration & Hardware Tuning
 
-Copy `backend/.env.example` to `backend/.env` and customize as needed:
+Copy `backend/.env.example` to `backend/.env` and customize as needed (updating models in the UI **Settings** page via `PATCH /api/settings` also writes changes directly to `backend/.env`):
 
 ```dotenv
 OLLAMA_BASE_URL=http://127.0.0.1:11434
@@ -205,8 +213,8 @@ LEXORA_DATA_DIR=./data
 
 ## Data Storage & Deletion
 
-- All runtime data is saved under `backend/data/` (`lexora.json`, `audio/`, and `models/`).
-- Deleting a consultation via `DELETE /api/consultations/{id}` removes its JSON record and corresponding audio file (cached model weights remain).
+- All runtime data is saved under `backend/data/` (`lexora.json`, `clients.json`, `matters.json`, `audio/`, and `models/`).
+- Deleting a consultation via `DELETE /api/consultations/{id}` removes its JSON record in `lexora.json` and corresponding audio file (client/matter entries in `clients.json` / `matters.json` and cached model weights remain).
 - Back up `backend/data/` only to an encrypted, access-controlled location, and never delete it while the backend is running.
 
 ---
