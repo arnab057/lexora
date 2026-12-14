@@ -4,7 +4,6 @@ Lexora is a **local-first legal intake and consultation workspace** designed to 
 
 > **Core USP:** Built for India's linguistic diversity—enabling lawyers and clients to work in local regional languages without sending sensitive client audio or case facts to cloud APIs.
 
-**Demo Video:** [Watch the Lexora Walkthrough on YouTube](https://youtu.be/Gsen_d9BrHE)
 
 ---
 
